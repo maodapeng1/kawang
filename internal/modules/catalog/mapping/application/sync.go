@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -135,6 +136,9 @@ func (s *Service) SyncProduct(mappingID uint) error {
 		skuMappings[i].UpstreamIsActive = upSKU.IsActive
 		skuMappings[i].StockSyncedAt = &now
 		skuMappings[i].UpstreamStock = upSKU.StockQuantity
+		if code := strings.TrimSpace(upSKU.SKUCode); code != "" {
+			skuMappings[i].UpstreamSKUCode = code
+		}
 		_ = s.skuMappings.Update(&skuMappings[i])
 
 		// 同步本地 SKU 字段
@@ -177,6 +181,7 @@ func (s *Service) SyncProduct(mappingID uint) error {
 			ProductMappingID: mappingID,
 			LocalSKUID:       newLocalSKU.ID,
 			UpstreamSKUID:    upSKU.ID,
+			UpstreamSKUCode:  strings.TrimSpace(upSKU.SKUCode),
 			UpstreamPrice:    money.FromDecimal(skuPrice.Round(2)),
 			UpstreamIsActive: upSKU.IsActive,
 			UpstreamStock:    upSKU.StockQuantity,
@@ -210,6 +215,9 @@ func (s *Service) SyncProduct(mappingID uint) error {
 	}
 	mapping.UpstreamFulfillmentType = upFulfillment
 	mapping.UpstreamStatus = mappingdomain.UpstreamStatusActive
+	if code := strings.TrimSpace(upProduct.Code); code != "" {
+		mapping.UpstreamProductCode = code
+	}
 	mapping.LastSyncedAt = &now
 	return s.mappings.Update(mapping)
 }
@@ -682,6 +690,9 @@ func (s *Service) syncProductFromData(mapping *mappingdomain.Mapping, conn *site
 		skuMappings[i].UpstreamIsActive = upSKU.IsActive
 		skuMappings[i].StockSyncedAt = now
 		skuMappings[i].UpstreamStock = upSKU.StockQuantity
+		if code := strings.TrimSpace(upSKU.SKUCode); code != "" {
+			skuMappings[i].UpstreamSKUCode = code
+		}
 		_ = s.skuMappings.Update(&skuMappings[i])
 
 		localSKU, _ := s.skus.GetByID(skuMappings[i].LocalSKUID)
@@ -728,6 +739,7 @@ func (s *Service) syncProductFromData(mapping *mappingdomain.Mapping, conn *site
 			ProductMappingID: mapping.ID,
 			LocalSKUID:       newLocalSKU.ID,
 			UpstreamSKUID:    upSKU.ID,
+			UpstreamSKUCode:  strings.TrimSpace(upSKU.SKUCode),
 			UpstreamPrice:    money.FromDecimal(skuPrice.Round(2)),
 			UpstreamIsActive: upSKU.IsActive,
 			UpstreamStock:    upSKU.StockQuantity,
@@ -760,6 +772,9 @@ func (s *Service) syncProductFromData(mapping *mappingdomain.Mapping, conn *site
 	}
 	mapping.UpstreamFulfillmentType = upFulfillment
 	mapping.UpstreamStatus = mappingdomain.UpstreamStatusActive
+	if code := strings.TrimSpace(upProduct.Code); code != "" {
+		mapping.UpstreamProductCode = code
+	}
 	mapping.LastSyncedAt = now
 	_ = s.mappings.Update(mapping)
 }

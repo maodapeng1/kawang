@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import type { AdminSiteConnection } from '@/api/types'
@@ -45,10 +45,10 @@ const form = reactive({
 })
 const reapplyingId = ref<number | null>(null)
 
+const isVip555AI = computed(() => form.protocol === 'vip555ai')
 const siteConnectionSchema = {
   name: [rules.required()],
   base_url: [rules.required(), rules.url()],
-  api_key: [rules.required()],
 }
 const { errors, validate, clearErrors } = useFormValidation(siteConnectionSchema)
 
@@ -86,6 +86,13 @@ const changePageSize = (size: number) => {
   pagination.page_size = size
   fetchConnections(1)
 }
+
+watch(() => form.protocol, (protocol) => {
+  if (protocol === 'vip555ai') {
+    if (!form.base_url) form.base_url = 'https://www.vip555ai.com'
+    if (!form.api_key) form.api_key = 'vip555ai'
+  }
+})
 
 const resetForm = () => {
   Object.assign(form, {
@@ -156,7 +163,7 @@ const buildPayload = () => {
   return {
     name: form.name,
     base_url: form.base_url,
-    api_key: form.api_key,
+    api_key: form.protocol === 'vip555ai' ? (form.api_key || 'vip555ai') : form.api_key,
     api_secret: form.api_secret,
     protocol: form.protocol,
     callback_url: form.callback_url,
@@ -171,6 +178,15 @@ const buildPayload = () => {
 
 const handleSubmit = async () => {
   if (!validate({ ...form } as Record<string, unknown>)) return
+  if (form.protocol === 'vip555ai') {
+    if (!isEditing.value && !form.api_secret) {
+      notifyError(t('siteConnections.form.vipApiKeyRequired'))
+      return
+    }
+  } else if (!form.api_key) {
+    notifyError(t('siteConnections.form.apiKey'))
+    return
+  }
   try {
     const payload = buildPayload()
     if (isEditing.value && editingId.value) {
@@ -189,8 +205,10 @@ const handleSubmit = async () => {
 const handlePing = async (conn: AdminSiteConnection) => {
   pingingId.value = conn.id
   try {
-    await adminAPI.pingSiteConnection(conn.id)
-    notifySuccess(t('siteConnections.ping.success'))
+    const res = await adminAPI.pingSiteConnection(conn.id)
+    const ping = (res.data?.data || {}) as { balance?: string; currency?: string; site_name?: string }
+    const extra = ping.balance ? ` (${ping.balance} ${ping.currency || 'CNY'})` : ''
+    notifySuccess(t('siteConnections.ping.success') + extra)
     fetchConnections(pagination.page)
   } catch (err: any) {
     notifyError(t('siteConnections.ping.failed') + ': ' + (err?.response?.data?.message || err?.message || ''))
@@ -384,14 +402,15 @@ onMounted(() => {
               <Input v-model="form.base_url" required :placeholder="t('siteConnections.form.baseUrlPlaceholder')" />
               <p v-if="errors.base_url" class="text-xs text-destructive mt-1">{{ errors.base_url }}</p>
             </div>
-            <div>
+            <div v-if="!isVip555AI">
               <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.apiKey') }}</label>
               <Input v-model="form.api_key" :placeholder="t('siteConnections.form.apiKeyPlaceholder')" />
               <p v-if="errors.api_key" class="text-xs text-destructive mt-1">{{ errors.api_key }}</p>
             </div>
             <div>
-              <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.apiSecret') }}</label>
-              <Input v-model="form.api_secret" type="password" :placeholder="t('siteConnections.form.apiSecretPlaceholder')" />
+              <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ isVip555AI ? t('siteConnections.form.vipApiKey') : t('siteConnections.form.apiSecret') }}</label>
+              <Input v-model="form.api_secret" type="password" :placeholder="isVip555AI ? t('siteConnections.form.vipApiKeyPlaceholder') : t('siteConnections.form.apiSecretPlaceholder')" />
+              <p v-if="isVip555AI" class="mt-1 text-xs text-muted-foreground">{{ t('siteConnections.form.vipApiKeyHint') }}</p>
             </div>
             <div>
               <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.protocol') }}</label>
@@ -401,6 +420,7 @@ onMounted(() => {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="dujiao-next">dujiao-next</SelectItem>
+                  <SelectItem value="vip555ai">vip555ai</SelectItem>
                 </SelectContent>
               </Select>
             </div>

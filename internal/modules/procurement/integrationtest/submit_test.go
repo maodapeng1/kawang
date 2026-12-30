@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
@@ -233,5 +234,139 @@ func TestHandleSubmitFailure_MaxRetriesExhausted(t *testing.T) {
 	db.First(&updatedOrder, order.ID)
 	if updatedOrder.Status != constants.OrderStatusPaid {
 		t.Errorf("expected order status %q, got %q", constants.OrderStatusPaid, updatedOrder.Status)
+	}
+}
+
+func TestSubmitToUpstream_Vip555AIPurchaseDeliversCards(t *testing.T) {
+	db := setupProcurementTestDB(t)
+	order := createProcTestOrder(t, db, "PROC-VIP-001", constants.OrderStatusPaid, constants.FulfillmentTypeUpstream)
+	pm := &mappingdomain.Mapping{
+		ConnectionID: 1, LocalProductID: 1, UpstreamProductID: 101,
+		UpstreamProductCode: "plus", IsActive: true,
+	}
+	db.Create(pm)
+	sm := &mappingdomain.SKUMapping{
+		ProductMappingID: pm.ID, LocalSKUID: 1, UpstreamSKUID: 201,
+		UpstreamSKUCode: "plus", UpstreamIsActive: true,
+	}
+	db.Create(sm)
+
+	var purchaseCalls int
+	var seenKey string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Agent-API-Key") != "vip-secret" {
+			t.Errorf("missing api key header")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/agent/v1/requests/"):
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 40400, "message": "not found", "trace_id": "t"})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/agent/v1/cards/purchase":
+			purchaseCalls++
+			var payload map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			seenKey, _ = payload["idempotency_key"].(string)
+			if payload["product_code"] != "plus" {
+				t.Errorf("expected product_code plus, got %#v", payload["product_code"])
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"code": 0, "message": "ok", "trace_id": "trace-vip-buy",
+				"data": map[string]any{
+					"batch_id": 301, "product_code": "plus", "count": 1,
+					"total_amount_cents": 11800, "codes": []string{"VIP-CARD-1"},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 40400, "message": "not found"})
+		}
+	}))
+	defer server.Close()
+
+	connSvc := newTestSiteConnectionService(db, "test-key", t.TempDir())
+	conn, err := connSvc.Create(siteconnectionapp.CreateInput{
+		Name: "vip555ai", BaseURL: server.URL, ApiSecret: "vip-secret",
+		Protocol: constants.ConnectionProtocolVip555AI,
+	})
+	if err != nil {
+		t.Fatalf("create vip connection: %v", err)
+	}
+	if conn.ApiSecret == "vip-secret" {
+		t.Fatal("api secret must be stored encrypted")
+	}
+
+	proc := createTestProcurementOrder(t, db, conn.ID, order.ID, order.OrderNo, "pending")
+	svc := newTestProcurementService(db, connSvc)
+	if err := svc.SubmitToUpstream(proc.ID); err != nil {
+		t.Fatalf("SubmitToUpstream: %v", err)
+	}
+
+	var updatedProc ProcurementOrder
+	db.First(&updatedProc, proc.ID)
+	if updatedProc.Status != "fulfilled" {
+		t.Fatalf("expected fulfilled, got %q err=%q", updatedProc.Status, updatedProc.ErrorMessage)
+	}
+	if updatedProc.TraceID != "trace-vip-buy" {
+		t.Fatalf("expected upstream trace_id, got %q", updatedProc.TraceID)
+	}
+	if updatedProc.UpstreamOrderNo != "301" {
+		t.Fatalf("expected batch id as upstream order no, got %q", updatedProc.UpstreamOrderNo)
+	}
+	if !strings.HasPrefix(seenKey, "purchase-") {
+		t.Fatalf("expected purchase- idempotency key, got %q", seenKey)
+	}
+
+	if err := svc.SubmitToUpstream(proc.ID); err == nil {
+		// fulfilled orders are rejected by status guard; either error or no-op is fine
+	}
+	if purchaseCalls != 1 {
+		t.Fatalf("expected a single purchase, got %d", purchaseCalls)
+	}
+
+	var local orderdomain.Order
+	db.First(&local, order.ID)
+	if local.Status != constants.OrderStatusDelivered {
+		t.Fatalf("expected local order delivered, got %q", local.Status)
+	}
+}
+
+func TestSubmitToUpstream_Vip555AITerminalErrorStopsRetry(t *testing.T) {
+	db := setupProcurementTestDB(t)
+	order := createProcTestOrder(t, db, "PROC-VIP-TERM", constants.OrderStatusPaid, constants.FulfillmentTypeUpstream)
+	pm := &mappingdomain.Mapping{ConnectionID: 1, LocalProductID: 1, UpstreamProductID: 101, UpstreamProductCode: "plus", IsActive: true}
+	db.Create(pm)
+	db.Create(&mappingdomain.SKUMapping{ProductMappingID: pm.ID, LocalSKUID: 1, UpstreamSKUID: 201, UpstreamSKUCode: "plus", UpstreamIsActive: true})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 40400, "message": "not found"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 100307, "message": "paused", "trace_id": "trace-pause"})
+	}))
+	defer server.Close()
+
+	connSvc := newTestSiteConnectionService(db, "test-key", t.TempDir())
+	conn, err := connSvc.Create(siteconnectionapp.CreateInput{
+		Name: "vip555ai", BaseURL: server.URL, ApiSecret: "vip-secret",
+		Protocol: constants.ConnectionProtocolVip555AI,
+	})
+	if err != nil {
+		t.Fatalf("create connection: %v", err)
+	}
+	proc := createTestProcurementOrder(t, db, conn.ID, order.ID, order.OrderNo, "pending")
+	svc := newTestProcurementService(db, connSvc)
+	_ = svc.SubmitToUpstream(proc.ID)
+
+	var updatedProc ProcurementOrder
+	db.First(&updatedProc, proc.ID)
+	if updatedProc.Status != "rejected" {
+		t.Fatalf("expected rejected, got %q", updatedProc.Status)
+	}
+	if !strings.Contains(updatedProc.ErrorMessage, "100307") {
+		t.Fatalf("expected error code in message, got %q", updatedProc.ErrorMessage)
 	}
 }

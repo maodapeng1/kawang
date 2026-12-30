@@ -87,6 +87,30 @@ func TestSiteConnectionServiceUpdateTriggersReapplyWhenExchangeRateChanges(t *te
 	}
 }
 
+func TestSiteConnectionServiceCreateVip555AIStoresEncryptedKey(t *testing.T) {
+	repo := &siteConnectionRepoStub{}
+	svc := siteconnectionapp.NewService(repo, "test-secret-key", t.TempDir())
+	conn, err := svc.Create(siteconnectionapp.CreateInput{
+		Name:      "vip",
+		BaseURL:   "https://www.vip555ai.com",
+		ApiSecret: "super-secret-agent-key",
+		Protocol:  constants.ConnectionProtocolVip555AI,
+	})
+	if err != nil {
+		t.Fatalf("create vip555ai connection: %v", err)
+	}
+	if conn.ApiKey != constants.ConnectionProtocolVip555AI {
+		t.Fatalf("expected placeholder api_key, got %q", conn.ApiKey)
+	}
+	if conn.ApiSecret == "super-secret-agent-key" || conn.ApiSecret == "" {
+		t.Fatal("api key must be encrypted at rest")
+	}
+	plain, err := crypto.Decrypt(crypto.DeriveKey("test-secret-key"), conn.ApiSecret)
+	if err != nil || plain != "super-secret-agent-key" {
+		t.Fatalf("decrypt stored key: %v %q", err, plain)
+	}
+}
+
 func TestSiteConnectionServiceUpdateSkipsReapplyWhenPriceConfigUnchanged(t *testing.T) {
 	repo := &siteConnectionRepoStub{conn: newReapplyTestConn()}
 	svc := siteconnectionapp.NewService(repo, "test-secret-key", t.TempDir())
