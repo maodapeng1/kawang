@@ -98,6 +98,7 @@ const messages = {
       detail: {
         title: '采购单详情',
         traceId: '追踪 ID',
+        idempotencyKey: '幂等号',
         upstreamOrderId: '上游订单 ID',
         currency: '币种',
         nextRetryAt: '下次重试',
@@ -293,6 +294,10 @@ const messages = {
         roundingCeilTenth: '向上取整（0.1）',
         autoSyncPrice: '同步时自动更新价格',
         autoSyncPriceHint: '启用后，同步上游商品时将按加价比例自动更新本地售价',
+        vipApiKey: 'Agent API Key',
+        vipApiKeyPlaceholder: 'X-Agent-API-Key',
+        vipApiKeyHint: '密钥仅保存在服务端，接口不会回传明文',
+        vipApiKeyRequired: '请填写 vip555ai Agent API Key',
       },
       actions: {
         enable: '启用',
@@ -4545,6 +4550,7 @@ const messages = {
       detail: {
         title: '採購單詳情',
         traceId: '追蹤 ID',
+        idempotencyKey: '冪等號',
         upstreamOrderId: '上游訂單 ID',
         currency: '幣種',
         nextRetryAt: '下次重試',
@@ -4740,6 +4746,10 @@ const messages = {
         roundingCeilTenth: '向上取整（0.1）',
         autoSyncPrice: '同步時自動更新價格',
         autoSyncPriceHint: '啟用後，同步上游商品時將按加價比例自動更新本地售價',
+        vipApiKey: 'Agent API Key',
+        vipApiKeyPlaceholder: 'X-Agent-API-Key',
+        vipApiKeyHint: '金鑰僅保存在伺服器，接口不會回傳明文',
+        vipApiKeyRequired: '請填寫 vip555ai Agent API Key',
       },
       actions: {
         enable: '啟用',
@@ -8992,6 +9002,7 @@ const messages = {
       detail: {
         title: 'Procurement Order Detail',
         traceId: 'Trace ID',
+        idempotencyKey: 'Idempotency Key',
         upstreamOrderId: 'Upstream Order ID',
         currency: 'Currency',
         nextRetryAt: 'Next Retry At',
@@ -9187,6 +9198,10 @@ const messages = {
         roundingCeilTenth: 'Round up (0.1)',
         autoSyncPrice: 'Auto-update price on sync',
         autoSyncPriceHint: 'When enabled, local prices will be auto-updated with markup during sync',
+        vipApiKey: 'Agent API Key',
+        vipApiKeyPlaceholder: 'X-Agent-API-Key',
+        vipApiKeyHint: 'The key is stored on the server and never returned in API responses',
+        vipApiKeyRequired: 'Enter the vip555ai Agent API Key',
       },
       actions: {
         enable: 'Enable',

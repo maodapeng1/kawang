@@ -593,6 +593,7 @@ type procurementOrderIndexSchema struct {
 	Status          string     `gorm:"index"`
 	NextRetryAt     *time.Time `gorm:"index"`
 	TraceID         string     `gorm:"index"`
+	IdempotencyKey  string     `gorm:"index"`
 	CreatedAt       time.Time  `gorm:"index"`
 	UpdatedAt       time.Time  `gorm:"index"`
 	DeletedAt       *time.Time `gorm:"index"`

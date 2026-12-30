@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,7 @@ type Order struct {
 	UpstreamPayload          string       `gorm:"type:text" json:"upstream_payload,omitempty"`
 	UpstreamPayloadLineCount int          `gorm:"-" json:"upstream_payload_line_count"`
 	TraceID                  string       `gorm:"type:varchar(64);index" json:"trace_id"`
+	IdempotencyKey           string       `gorm:"type:varchar(128);index" json:"idempotency_key,omitempty"`
 	CreatedAt                time.Time    `gorm:"index" json:"created_at"`
 	UpdatedAt                time.Time    `gorm:"index" json:"updated_at"`
 	DeletedAt                *time.Time   `gorm:"index" json:"-"`
@@ -51,6 +53,32 @@ type LocalOrderReference struct {
 func (LocalOrderReference) TableName() string { return "orders" }
 
 func (Order) TableName() string { return "procurement_orders" }
+
+// BuildPurchaseIdempotencyKey 生成 vip555ai 购买幂等号，同一采购单重试必须复用。
+func BuildPurchaseIdempotencyKey(procurementOrderID uint, localOrderNo string) string {
+	sanitized := strings.TrimSpace(localOrderNo)
+	if sanitized == "" {
+		sanitized = "order"
+	}
+	var b strings.Builder
+	for _, r := range sanitized {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == ':', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	part := strings.Trim(b.String(), "-")
+	if part == "" {
+		part = "order"
+	}
+	key := "purchase-" + strconv.FormatUint(uint64(procurementOrderID), 10) + "-" + part
+	if len(key) > 128 {
+		key = key[:128]
+	}
+	return key
+}
 
 func (o *Order) TruncateUpstreamPayload(maxLines int) {
 	if o == nil || o.UpstreamPayload == "" {
