@@ -10,5 +10,6 @@ var (
 	ErrConflict           = errors.New("conflict")
 	ErrAlreadySold        = errors.New("card secret already sold")
 	ErrHolderMismatch     = errors.New("registration holder mismatch")
-	ErrProductScope       = errors.New("product out of autoteam scope")
+	ErrProductScope          = errors.New("product out of autoteam scope")
+	ErrTargetSKUUnavailable  = errors.New("target product has no usable sku")
 )

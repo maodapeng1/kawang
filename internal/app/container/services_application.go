@@ -115,10 +115,12 @@ func (c *Container) initApplicationServices() {
 	})
 	autoteamCatalog := autoteamapp.NewProductCatalog(c.Config.AutoTeam)
 	c.AutoTeamService = autoteamapp.New(autoteamapp.Options{
-		Config:    c.Config.AutoTeam,
-		Catalog:   autoteamCatalog,
-		Inventory: autoteamgormstore.NewInventoryStore(gormdb.DB),
-		Refresher: autoteammicrosoft.NewTokenRefresher(c.Config.AutoTeam.DisableMicrosoftRefreshCalls),
+		Config:      c.Config.AutoTeam,
+		Catalog:     autoteamCatalog,
+		Inventory:   autoteamgormstore.NewInventoryStore(gormdb.DB),
+		Refresher:   autoteammicrosoft.NewTokenRefresher(c.Config.AutoTeam.DisableMicrosoftRefreshCalls),
+		Products:    c.ProductRepo,
+		ProductSKUs: c.ProductSKURepo,
 	})
 	c.FulfillmentService = fulfillmentapp.New(fulfillmentapp.Options{
 		OrderStore:            c.OrderStore,

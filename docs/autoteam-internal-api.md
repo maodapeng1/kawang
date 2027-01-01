@@ -168,6 +168,8 @@ Response `200`:
 - Do **not** invent a fourth segment when `totp_secret` is omitted; `missing_totp_secret: true` and `totp_secret_missing` in meta.
 - Sold stock (`status=used`) always returns `409`.
 
+When a move changes `product_id` (e.g. mailbox → GPT, GPT without RT → with RT), Dujiao also sets `sku_id` to the target product’s resolved stock SKU (typically `DEFAULT`). In-place updates such as `totp_obtained` do not change `sku_id`.
+
 If reclassify fails after successful registration, the secret stays `registration_hold` with reason `reclassify_pending` and is **not** sellable as an ordinary mailbox.
 
 ## Configuration

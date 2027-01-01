@@ -28,7 +28,7 @@ type InventoryRepository interface {
 	UpdateSecretFields(id uint, updates map[string]interface{}) error
 	ReserveForRegistration(id uint, holder string, heldAt time.Time) (bool, error)
 	ReleaseRegistration(id uint, holder string) (bool, error)
-	MoveUnsoldSecret(id uint, fromProductID, toProductID uint, secret string, meta string, status string, holdReason string) (bool, error)
+	MoveUnsoldSecret(id uint, fromProductID, toProductID, toSKUID uint, secret string, meta string, status string, holdReason string) (bool, error)
 }
 
 // ProductCatalog classifies configured products.

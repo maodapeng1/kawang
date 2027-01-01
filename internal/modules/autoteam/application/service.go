@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dujiao-next/internal/config"
+	cardsecretcontract "github.com/dujiao-next/internal/modules/cardsecret/contract"
 	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	autoteamcontract "github.com/dujiao-next/internal/modules/autoteam/contract"
 	autoteamdomain "github.com/dujiao-next/internal/modules/autoteam/domain"
@@ -12,25 +13,31 @@ import (
 
 // Service auto-team 与邮箱/GPT 库存联动。
 type Service struct {
-	cfg      config.AutoTeamConfig
-	catalog  ProductCatalog
-	inv      autoteamcontract.InventoryRepository
-	refresher autoteamcontract.MailboxTokenRefresher
+	cfg           config.AutoTeamConfig
+	catalog       ProductCatalog
+	inv           autoteamcontract.InventoryRepository
+	refresher     autoteamcontract.MailboxTokenRefresher
+	productRepo   cardsecretcontract.ProductRepository
+	productSKURepo cardsecretcontract.ProductSKURepository
 }
 
 type Options struct {
-	Config    config.AutoTeamConfig
-	Catalog   ProductCatalog
-	Inventory autoteamcontract.InventoryRepository
-	Refresher autoteamcontract.MailboxTokenRefresher
+	Config         config.AutoTeamConfig
+	Catalog        ProductCatalog
+	Inventory      autoteamcontract.InventoryRepository
+	Refresher      autoteamcontract.MailboxTokenRefresher
+	Products       cardsecretcontract.ProductRepository
+	ProductSKUs    cardsecretcontract.ProductSKURepository
 }
 
 func New(opts Options) *Service {
 	return &Service{
-		cfg:       opts.Config,
-		catalog:   opts.Catalog,
-		inv:       opts.Inventory,
-		refresher: opts.Refresher,
+		cfg:            opts.Config,
+		catalog:        opts.Catalog,
+		inv:            opts.Inventory,
+		refresher:      opts.Refresher,
+		productRepo:    opts.Products,
+		productSKURepo: opts.ProductSKUs,
 	}
 }
 
@@ -346,6 +353,17 @@ func (s *Service) moveToGPTProduct(row *cardsecretdomain.Secret, req autoteamcon
 		_, err := s.markReclassifyPending(row.ID)
 		return report, err
 	}
+	targetSKUID, err := s.resolveStockSKUID(targetID)
+	if err != nil || targetSKUID == 0 {
+		_, markErr := s.markReclassifyPending(row.ID)
+		if markErr != nil {
+			return report, markErr
+		}
+		if err != nil {
+			return report, err
+		}
+		return report, ErrTargetSKUUnavailable
+	}
 	finalizeTotpTracking(&meta, report)
 	deliverySecret := autoteamdomain.FormatGPTDeliverySecret(meta)
 	metaJSON, err := autoteamdomain.EncodeCredentialMeta(meta)
@@ -356,7 +374,7 @@ func (s *Service) moveToGPTProduct(row *cardsecretdomain.Secret, req autoteamcon
 		}
 		return report, err
 	}
-	ok, err := s.inv.MoveUnsoldSecret(row.ID, row.ProductID, targetID, deliverySecret, metaJSON, cardsecretdomain.StatusAvailable, "")
+	ok, err := s.inv.MoveUnsoldSecret(row.ID, row.ProductID, targetID, targetSKUID, deliverySecret, metaJSON, cardsecretdomain.StatusAvailable, "")
 	if err != nil {
 		_, markErr := s.markReclassifyPending(row.ID)
 		if markErr != nil {

@@ -123,13 +123,14 @@ func (s *InventoryStore) ReleaseRegistration(id uint, holder string) (bool, erro
 	return result.RowsAffected > 0, result.Error
 }
 
-func (s *InventoryStore) MoveUnsoldSecret(id uint, fromProductID, toProductID uint, secret string, meta string, status string, holdReason string) (bool, error) {
-	if id == 0 || fromProductID == 0 || toProductID == 0 {
+func (s *InventoryStore) MoveUnsoldSecret(id uint, fromProductID, toProductID, toSKUID uint, secret string, meta string, status string, holdReason string) (bool, error) {
+	if id == 0 || fromProductID == 0 || toProductID == 0 || toSKUID == 0 {
 		return false, errors.New("invalid move")
 	}
 	now := time.Now()
 	updates := map[string]interface{}{
 		"product_id":         toProductID,
+		"sku_id":             toSKUID,
 		"secret":             secret,
 		"credential_meta":    meta,
 		"status":             status,

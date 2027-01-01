@@ -39,16 +39,21 @@ func setupDB(t *testing.T) *gorm.DB {
 }
 
 func TestAutoteamReserveReclassifyFlow(t *testing.T) {
-	db := setupDB(t)
+	env := setupDBWithCatalog(t)
 	const mailboxPID uint = 23
+	const mailboxSKU uint = 2301
 	const gptPID uint = 101
+	const gptSKU uint = 10101
 	const gptRTPID uint = 102
+	seedAutoProductSKU(t, env.DB, mailboxPID, mailboxSKU, "mailbox-23")
+	seedAutoProductSKU(t, env.DB, gptPID, gptSKU, "gpt-101")
 	secret := cardsecretdomain.Secret{
 		ProductID: mailboxPID,
+		SKUID:     mailboxSKU,
 		Secret:    "user@contoso.com----mpw----cid----rt0",
 		Status:    cardsecretdomain.StatusAvailable,
 	}
-	if err := db.Create(&secret).Error; err != nil {
+	if err := env.DB.Create(&secret).Error; err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.AutoTeamConfig{
@@ -58,7 +63,8 @@ func TestAutoteamReserveReclassifyFlow(t *testing.T) {
 	}
 	svc := autoteamapp.New(autoteamapp.Options{
 		Config: cfg, Catalog: autoteamapp.NewProductCatalog(cfg),
-		Inventory: autoteamgormstore.NewInventoryStore(db), Refresher: stubRefresher{},
+		Inventory: autoteamgormstore.NewInventoryStore(env.DB), Refresher: stubRefresher{},
+		Products: env.Products, ProductSKUs: env.SKUs,
 	})
 	items, err := svc.ListMailboxPool(0, 10)
 	if err != nil || len(items) != 1 {
@@ -81,11 +87,14 @@ func TestAutoteamReserveReclassifyFlow(t *testing.T) {
 		t.Fatal("expected missing totp warning")
 	}
 	var updated cardsecretdomain.Secret
-	if err := db.First(&updated, secret.ID).Error; err != nil {
+	if err := env.DB.First(&updated, secret.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	if updated.ProductID != gptPID || updated.Status != cardsecretdomain.StatusAvailable {
 		t.Fatalf("unexpected move: pid=%d status=%s", updated.ProductID, updated.Status)
+	}
+	if updated.SKUID != gptSKU {
+		t.Fatalf("sku_id want %d got %d", gptSKU, updated.SKUID)
 	}
 	if updated.Secret != "user@contoso.com----gpw----mpw----" {
 		t.Fatalf("gpt secret: %s", updated.Secret)
