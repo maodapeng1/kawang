@@ -51,17 +51,23 @@ func (s *session) RetryIntervals() string { return s.connection.RetryIntervals }
 
 func (s *session) CreateOrder(ctx context.Context, request procurementcontract.CreateOrderRequest) (*procurementcontract.CreateOrderResult, error) {
 	result, err := s.adapter.CreateOrder(ctx, upstream.CreateUpstreamOrderReq{
-		SKUID: request.SKUID, Quantity: request.Quantity, ManualFormData: request.ManualFormData,
+		SKUID: request.SKUID, SKUCode: request.SKUCode, Quantity: request.Quantity, ManualFormData: request.ManualFormData,
 		DownstreamOrderNo: request.DownstreamOrderNo, TraceID: request.TraceID, CallbackURL: request.CallbackURL,
+		IdempotencyKey: request.IdempotencyKey,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &procurementcontract.CreateOrderResult{
+	out := &procurementcontract.CreateOrderResult{
 		OK: result.OK, OrderID: result.OrderID, OrderNo: result.OrderNo,
 		Status: result.Status, Amount: result.Amount, Currency: result.Currency,
 		ErrorCode: result.ErrorCode, ErrorMessage: result.ErrorMessage,
-	}, nil
+		TraceID: result.TraceID, Retryable: result.Retryable, Terminal: result.Terminal,
+	}
+	if result.Fulfillment != nil {
+		out.Fulfillment = fromUpstreamFulfillment(result.Fulfillment)
+	}
+	return out, nil
 }
 
 func (s *session) GetOrder(ctx context.Context, orderID uint) (*procurementcontract.UpstreamOrder, error) {

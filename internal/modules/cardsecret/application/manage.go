@@ -74,7 +74,8 @@ func (s *Service) hasListFilter(input ListCardSecretInput) bool {
 func (s *Service) BatchUpdateCardSecretStatus(ids []uint, batchID uint, filter ListCardSecretInput, status string) (int64, error) {
 	normalizedStatus := strings.TrimSpace(status)
 	switch normalizedStatus {
-	case cardsecretdomain.StatusAvailable, cardsecretdomain.StatusReserved, cardsecretdomain.StatusUsed:
+	case cardsecretdomain.StatusAvailable, cardsecretdomain.StatusReserved, cardsecretdomain.StatusUsed,
+		cardsecretdomain.StatusRegistrationHold, cardsecretdomain.StatusException:
 	default:
 		return 0, ErrInvalid
 	}
@@ -121,7 +122,8 @@ func (s *Service) UpdateCardSecret(id uint, secret, status string) (*cardsecretd
 	trimmedStatus := strings.TrimSpace(status)
 	if trimmedStatus != "" {
 		switch trimmedStatus {
-		case cardsecretdomain.StatusAvailable, cardsecretdomain.StatusReserved, cardsecretdomain.StatusUsed:
+		case cardsecretdomain.StatusAvailable, cardsecretdomain.StatusReserved, cardsecretdomain.StatusUsed,
+		cardsecretdomain.StatusRegistrationHold, cardsecretdomain.StatusException:
 			item.Status = trimmedStatus
 		default:
 			return nil, ErrInvalid

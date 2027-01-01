@@ -29,11 +29,13 @@ type Fulfillment struct {
 
 type CreateOrderRequest struct {
 	SKUID             uint
+	SKUCode           string
 	Quantity          int
 	ManualFormData    jsonmap.JSON
 	DownstreamOrderNo string
 	TraceID           string
 	CallbackURL       string
+	IdempotencyKey    string
 }
 
 type CreateOrderResult struct {
@@ -45,6 +47,10 @@ type CreateOrderResult struct {
 	Currency     string
 	ErrorCode    string
 	ErrorMessage string
+	TraceID      string
+	Retryable    bool
+	Terminal     bool
+	Fulfillment  *Fulfillment
 }
 
 type UpstreamOrder struct {

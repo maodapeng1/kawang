@@ -42,6 +42,7 @@ const detailLoading = ref(false)
 interface SkuMapping {
   local_sku_id: number
   upstream_sku_id: number
+  upstream_sku_code?: string
   upstream_price: number
   upstream_stock: number
   upstream_is_active: boolean
@@ -63,6 +64,7 @@ interface UpstreamSku {
 
 interface UpstreamProduct {
   id: number
+  code?: string
   title: Record<string, string>
   price_amount: number | string
   currency?: string
@@ -801,7 +803,7 @@ onMounted(() => { fetchConnections(); fetchCategories(); fetchMappings() })
             </div>
             <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span>{{ t('productMappings.columns.connection') }}: <span class="text-foreground">{{ getConnectionName(mapping.connection_id) }}</span></span>
-              <span>{{ t('productMappings.detail.upstreamId') }}: <span class="font-mono text-foreground">{{ mapping.upstream_product_id }}</span></span>
+              <span>{{ t('productMappings.detail.upstreamId') }}: <span class="font-mono text-foreground">{{ mapping.upstream_product_code || mapping.upstream_product_id }}</span></span>
               <span>{{ t('productMappings.detail.localPrice') }}: <span class="font-mono text-foreground">{{ getLocalPriceRange(mapping) }}</span></span>
               <span>SKU: <span class="text-foreground">{{ getLocalSkuCount(mapping) }}</span></span>
               <span>{{ t('productMappings.columns.lastSynced') }}: {{ formatTime((mapping.last_synced_at ?? mapping.last_sync_at) as string | undefined) }}</span>
@@ -1044,7 +1046,7 @@ onMounted(() => { fetchConnections(); fetchCategories(); fetchMappings() })
                       <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-2">
                           <span class="break-words text-sm text-foreground sm:truncate">{{ getLocalizedText(product.title) }}</span>
-                          <span class="shrink-0 text-[10px] font-mono text-muted-foreground">#{{ product.id }}</span>
+                          <span class="shrink-0 text-[10px] font-mono text-muted-foreground">#{{ product.code || product.id }}</span>
                           <span v-if="mappedUpstreamIds.has(product.id)" class="shrink-0 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] text-amber-700">
                             {{ t('productMappings.import.alreadyMapped') }}
                           </span>
@@ -1092,7 +1094,7 @@ onMounted(() => { fetchConnections(); fetchCategories(); fetchMappings() })
                     <div class="min-w-0 flex-1">
                       <div class="flex flex-wrap items-center gap-2">
                         <span class="break-words text-sm font-medium text-foreground sm:truncate">{{ getLocalizedText(product.title) }}</span>
-                        <span class="shrink-0 text-[10px] font-mono text-muted-foreground">#{{ product.id }}</span>
+                        <span class="shrink-0 text-[10px] font-mono text-muted-foreground">#{{ product.code || product.id }}</span>
                         <span class="shrink-0 inline-flex rounded-full border px-2 py-0.5 text-[10px]" :class="product.is_active ? 'text-emerald-700 border-emerald-200 bg-emerald-50' : 'text-muted-foreground border-border bg-muted/30'">
                           {{ product.is_active ? t('productMappings.status.active') : t('productMappings.status.inactive') }}
                         </span>

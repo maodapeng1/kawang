@@ -571,7 +571,9 @@ export interface AdminProductMapping {
   connection_id: number
   local_product_id: number
   upstream_product_id: number
+  upstream_product_code?: string
   upstream_sku_id: number
+  upstream_sku_code?: string
   upstream_product_name: string
   upstream_sku_name: string
   upstream_price: number
@@ -604,6 +606,7 @@ export interface AdminProcurementOrder {
   retry_count: number
   next_retry_at?: string
   trace_id: string
+  idempotency_key?: string
   upstream_payload?: string
   upstream_payload_line_count?: number
   created_at: string

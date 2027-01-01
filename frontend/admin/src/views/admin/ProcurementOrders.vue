@@ -724,6 +724,10 @@ onMounted(() => {
                 <div class="mt-1 text-sm font-mono text-muted-foreground break-all">{{ detailOrder.trace_id || '-' }}</div>
               </div>
               <div>
+                <div class="text-xs text-muted-foreground">{{ t('procurement.detail.idempotencyKey') }}</div>
+                <div class="mt-1 text-sm font-mono text-muted-foreground break-all">{{ detailOrder.idempotency_key || '-' }}</div>
+              </div>
+              <div>
                 <div class="text-xs text-muted-foreground">{{ t('procurement.detail.currency') }}</div>
                 <div class="mt-1 text-sm">{{ detailOrder.currency || '-' }}</div>
               </div>

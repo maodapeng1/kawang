@@ -65,14 +65,25 @@ func (s *Service) SubmitToUpstream(procurementOrderID uint) error {
 		s.rejectProcurement(procOrder, fmt.Sprintf("no sku mapping for local sku %d", item.SKUID))
 		return nil // 永久性错误，不重试
 	}
+	upstreamSKUCode, _, _ := s.skuMapRepo.FindUpstreamSKUCode(item.SKUID)
+
+	if strings.TrimSpace(procOrder.IdempotencyKey) == "" {
+		procOrder.IdempotencyKey = procurementdomain.BuildPurchaseIdempotencyKey(procOrder.ID, localOrder.OrderNo)
+		_ = s.procRepo.UpdateStatus(procOrder.ID, procOrder.Status, map[string]interface{}{
+			"idempotency_key": procOrder.IdempotencyKey,
+			"updated_at":      time.Now(),
+		})
+	}
 
 	// 构建上游请求
 	req := procurementcontract.CreateOrderRequest{
 		SKUID:             upstreamSKUID,
+		SKUCode:           upstreamSKUCode,
 		Quantity:          item.Quantity,
 		DownstreamOrderNo: localOrder.OrderNo,
 		TraceID:           procOrder.TraceID,
 		CallbackURL:       connection.CallbackURL(),
+		IdempotencyKey:    procOrder.IdempotencyKey,
 	}
 
 	// 传递人工表单数据（如有）
@@ -90,9 +101,24 @@ func (s *Service) SubmitToUpstream(procurementOrderID uint) error {
 
 	if !resp.OK {
 		retryable := isRetryableErrorCode(resp.ErrorCode)
+		if resp.Terminal {
+			retryable = false
+		} else if resp.Retryable {
+			retryable = true
+		}
 		errMsg := resp.ErrorMessage
 		if errMsg == "" {
 			errMsg = resp.ErrorCode
+		}
+		if resp.ErrorCode != "" && !strings.Contains(errMsg, resp.ErrorCode) {
+			errMsg = resp.ErrorCode + ": " + errMsg
+		}
+		if resp.TraceID != "" {
+			_ = s.procRepo.UpdateStatus(procOrder.ID, procOrder.Status, map[string]interface{}{
+				"trace_id":   resp.TraceID,
+				"updated_at": time.Now(),
+			})
+			procOrder.TraceID = resp.TraceID
 		}
 		return s.handleSubmitFailure(procOrder, connection, errMsg, retryable)
 	}
@@ -108,6 +134,9 @@ func (s *Service) SubmitToUpstream(procurementOrderID uint) error {
 		"retry_count":       0,
 		"updated_at":        now,
 	}
+	if resp.TraceID != "" {
+		updates["trace_id"] = resp.TraceID
+	}
 	if err := s.procRepo.UpdateStatus(procOrder.ID, "accepted", updates); err != nil {
 		return fmt.Errorf("update procurement status: %w", err)
 	}
@@ -122,6 +151,10 @@ func (s *Service) SubmitToUpstream(procurementOrderID uint) error {
 	_ = s.orderRepo.UpdateStatus(localOrder.ID, constants.OrderStatusFulfilling, map[string]interface{}{
 		"updated_at": now,
 	})
+
+	if resp.Fulfillment != nil && strings.EqualFold(strings.TrimSpace(resp.Status), "delivered") {
+		return s.HandleUpstreamCallback(procOrder.ID, "delivered", resp.Fulfillment)
+	}
 
 	// 入队轮询任务（30s 延迟，作为回调的 fallback）
 	if s.queue != nil {
@@ -262,6 +295,9 @@ func isRetryableErrorCode(code string) bool {
 		"forbidden":            true,
 		"duplicate_order":      true,
 		"product_out_of_stock": true,
+		"40000":                true,
+		"40300":                true,
+		"100307":               true,
 	}
 	return !nonRetryable[strings.ToLower(strings.TrimSpace(code))]
 }

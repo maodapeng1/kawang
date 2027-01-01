@@ -21,8 +21,9 @@ type Mapping struct {
 	ConnectionID            uint       `gorm:"index;not null" json:"connection_id"`
 	LocalProductID          uint       `gorm:"uniqueIndex;not null" json:"local_product_id"`
 	UpstreamProductID       uint       `gorm:"not null" json:"upstream_product_id"`
-	UpstreamFulfillmentType string     `gorm:"type:varchar(20);not null;default:'manual'" json:"upstream_fulfillment_type"` // 上游原始交付类型（auto/manual）
-	UpstreamStatus          string     `gorm:"type:varchar(16);not null;default:'active';index" json:"upstream_status"`     // 上游商品状态：active/inactive/deleted
+	UpstreamProductCode     string     `gorm:"type:varchar(64);not null;default:'';index" json:"upstream_product_code,omitempty"` // 字符串商品编码（vip555ai product_code）；数字协议可为空
+	UpstreamFulfillmentType string     `gorm:"type:varchar(20);not null;default:'manual'" json:"upstream_fulfillment_type"`       // 上游原始交付类型（auto/manual）
+	UpstreamStatus          string     `gorm:"type:varchar(16);not null;default:'active';index" json:"upstream_status"`           // 上游商品状态：active/inactive/deleted
 	IsActive                bool       `gorm:"not null;default:true" json:"is_active"`
 	LastSyncedAt            *time.Time `json:"last_synced_at,omitempty"`
 	CreatedAt               time.Time  `gorm:"index" json:"created_at"`
@@ -44,6 +45,7 @@ type SKUMapping struct {
 	ProductMappingID uint         `gorm:"index;not null" json:"product_mapping_id"`
 	LocalSKUID       uint         `gorm:"column:local_sku_id;index;not null" json:"local_sku_id"`
 	UpstreamSKUID    uint         `gorm:"column:upstream_sku_id;not null" json:"upstream_sku_id"`
+	UpstreamSKUCode  string       `gorm:"column:upstream_sku_code;type:varchar(64);not null;default:'';index" json:"upstream_sku_code,omitempty"` // 字符串 SKU/商品编码；数字协议可为空
 	UpstreamPrice    money.Amount `gorm:"type:decimal(20,2);not null;default:0" json:"upstream_price"`
 	UpstreamStock    int          `gorm:"not null;default:0" json:"upstream_stock"`
 	UpstreamIsActive bool         `gorm:"not null;default:true" json:"upstream_is_active"`

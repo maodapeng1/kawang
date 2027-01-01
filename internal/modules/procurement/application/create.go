@@ -87,6 +87,13 @@ func (s *Service) createProcurementForSingleOrder(order *procurementdomain.Local
 		return fmt.Errorf("create procurement order: %w", err)
 	}
 
+	if strings.TrimSpace(procOrder.IdempotencyKey) == "" {
+		procOrder.IdempotencyKey = procurementdomain.BuildPurchaseIdempotencyKey(procOrder.ID, order.OrderNo)
+		_ = s.procRepo.UpdateStatus(procOrder.ID, procOrder.Status, map[string]interface{}{
+			"idempotency_key": procOrder.IdempotencyKey,
+		})
+	}
+
 	logger.Infow("procurement_order_created",
 		"procurement_order_id", procOrder.ID,
 		"local_order_id", order.ID,

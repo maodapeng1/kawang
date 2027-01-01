@@ -48,16 +48,29 @@ func (s *Service) Create(input CreateInput) (*siteconnectiondomain.Connection, e
 	if strings.TrimSpace(input.Name) == "" || strings.TrimSpace(input.BaseURL) == "" {
 		return nil, siteconnectioncontract.ErrInvalid
 	}
-	if strings.TrimSpace(input.ApiKey) == "" || strings.TrimSpace(input.ApiSecret) == "" {
-		return nil, siteconnectioncontract.ErrInvalid
-	}
 
 	protocol := strings.TrimSpace(input.Protocol)
 	if protocol == "" {
 		protocol = constants.ConnectionProtocolDujiaoNext
 	}
+	if protocol != constants.ConnectionProtocolDujiaoNext && protocol != constants.ConnectionProtocolVip555AI {
+		return nil, siteconnectioncontract.ErrInvalid
+	}
 
-	encryptedSecret, err := crypto.Encrypt(s.encryptKey, input.ApiSecret)
+	apiKey := strings.TrimSpace(input.ApiKey)
+	apiSecret := strings.TrimSpace(input.ApiSecret)
+	if protocol == constants.ConnectionProtocolVip555AI {
+		if apiSecret == "" {
+			return nil, siteconnectioncontract.ErrInvalid
+		}
+		if apiKey == "" {
+			apiKey = constants.ConnectionProtocolVip555AI
+		}
+	} else if apiKey == "" || apiSecret == "" {
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+
+	encryptedSecret, err := crypto.Encrypt(s.encryptKey, apiSecret)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +92,7 @@ func (s *Service) Create(input CreateInput) (*siteconnectiondomain.Connection, e
 	conn := &siteconnectiondomain.Connection{
 		Name:               strings.TrimSpace(input.Name),
 		BaseURL:            strings.TrimRight(strings.TrimSpace(input.BaseURL), "/"),
-		ApiKey:             strings.TrimSpace(input.ApiKey),
+		ApiKey:             apiKey,
 		ApiSecret:          encryptedSecret,
 		Protocol:           protocol,
 		CallbackURL:        strings.TrimSpace(input.CallbackURL),
@@ -130,7 +143,11 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 		conn.ApiSecret = encrypted
 	}
 	if strings.TrimSpace(input.Protocol) != "" {
-		conn.Protocol = strings.TrimSpace(input.Protocol)
+		protocol := strings.TrimSpace(input.Protocol)
+		if protocol != constants.ConnectionProtocolDujiaoNext && protocol != constants.ConnectionProtocolVip555AI {
+			return nil, siteconnectioncontract.ErrInvalid
+		}
+		conn.Protocol = protocol
 	}
 	if input.CallbackURL != "" {
 		conn.CallbackURL = strings.TrimSpace(input.CallbackURL)
