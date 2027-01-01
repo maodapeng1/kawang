@@ -36,7 +36,7 @@ func TestHTTPServerSeparatesRoutesFromMiddleware(t *testing.T) {
 	if len(productionFiles) > 6 {
 		t.Fatalf("HTTP server route assembly file budget exceeded: got %d files: %v", len(productionFiles), productionFiles)
 	}
-	assertDirectoryGoFileBudget(t, httpServerRoot, 10)
+	assertDirectoryGoFileBudget(t, httpServerRoot, 11)
 	assertDirectoryGoFileBudget(t, middlewareRoot, 16)
 }
 

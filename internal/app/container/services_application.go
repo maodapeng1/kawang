@@ -4,6 +4,9 @@ import (
 	"context"
 
 	adproxyapp "github.com/dujiao-next/internal/modules/adproxy/application"
+	autoteamapp "github.com/dujiao-next/internal/modules/autoteam/application"
+	autoteamgormstore "github.com/dujiao-next/internal/modules/autoteam/infrastructure/gormstore"
+	autoteammicrosoft "github.com/dujiao-next/internal/modules/autoteam/infrastructure/microsoft"
 	adproxygateway "github.com/dujiao-next/internal/modules/adproxy/infrastructure/adgateway"
 	categoryapp "github.com/dujiao-next/internal/modules/catalog/category/application"
 
@@ -110,6 +113,13 @@ func (c *Container) initApplicationServices() {
 		RiskControlService:      c.OrderRiskControlService,
 		ExpireMinutes:           c.Config.Order.PaymentExpireMinutes,
 	})
+	autoteamCatalog := autoteamapp.NewProductCatalog(c.Config.AutoTeam)
+	c.AutoTeamService = autoteamapp.New(autoteamapp.Options{
+		Config:    c.Config.AutoTeam,
+		Catalog:   autoteamCatalog,
+		Inventory: autoteamgormstore.NewInventoryStore(gormdb.DB),
+		Refresher: autoteammicrosoft.NewTokenRefresher(c.Config.AutoTeam.DisableMicrosoftRefreshCalls),
+	})
 	c.FulfillmentService = fulfillmentapp.New(fulfillmentapp.Options{
 		OrderStore:            c.OrderStore,
 		FulfillmentStore:      c.FulfillmentStore,
@@ -118,6 +128,9 @@ func (c *Container) initApplicationServices() {
 		SettingService:        c.SettingService,
 		DefaultEmailConfig:    c.Config.Email,
 		ExternalIdentityStore: c.ExternalIdentityStore,
+		AutoCardPreparer: autoteamapp.FulfillmentPreparerAdapter{
+			Svc: c.AutoTeamService,
+		},
 	})
 	c.CardSecretService = cardsecretapp.NewService(cardsecretapp.ServiceOptions{
 		Secrets:      c.CardSecretRepo,

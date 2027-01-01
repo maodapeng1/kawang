@@ -1,0 +1,138 @@
+package integrationtest
+
+import (
+	"context"
+	"testing"
+
+	"github.com/dujiao-next/internal/config"
+	autoteamapp "github.com/dujiao-next/internal/modules/autoteam/application"
+	autoteamcontract "github.com/dujiao-next/internal/modules/autoteam/contract"
+	autoteamgormstore "github.com/dujiao-next/internal/modules/autoteam/infrastructure/gormstore"
+	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
+	"github.com/dujiao-next/internal/platform/database/gormdb"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+type stubRefresher struct{}
+
+func (stubRefresher) RefreshMailboxToken(ctx context.Context, clientID, refreshToken string) (*autoteamcontract.MailboxTokenRefreshResult, error) {
+	return &autoteamcontract.MailboxTokenRefreshResult{
+		AccessToken:         "at",
+		RefreshToken:        refreshToken,
+		RefreshTokenRotated: false,
+	}, nil
+}
+
+func setupDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&cardsecretdomain.Secret{}, &cardsecretdomain.Batch{}); err != nil {
+		t.Fatal(err)
+	}
+	gormdb.DB = db
+	return db
+}
+
+func TestAutoteamReserveReclassifyFlow(t *testing.T) {
+	db := setupDB(t)
+	const mailboxPID uint = 23
+	const gptPID uint = 101
+	const gptRTPID uint = 102
+	secret := cardsecretdomain.Secret{
+		ProductID: mailboxPID,
+		Secret:    "user@contoso.com----mpw----cid----rt0",
+		Status:    cardsecretdomain.StatusAvailable,
+	}
+	if err := db.Create(&secret).Error; err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.AutoTeamConfig{
+		Enabled: true, InternalAPISecret: "sekret",
+		MailboxProductID: mailboxPID, GPTProductWithoutRefreshTokenID: gptPID,
+		GPTProductWithRefreshTokenID: gptRTPID, DisableMicrosoftRefreshCalls: true,
+	}
+	svc := autoteamapp.New(autoteamapp.Options{
+		Config: cfg, Catalog: autoteamapp.NewProductCatalog(cfg),
+		Inventory: autoteamgormstore.NewInventoryStore(db), Refresher: stubRefresher{},
+	})
+	items, err := svc.ListMailboxPool(0, 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("list pool: %v items=%d", err, len(items))
+	}
+	_, err = svc.ReserveRegistration(autoteamcontract.ReserveRegistrationInput{
+		CardSecretID: secret.ID, Holder: "job-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := svc.Reclassify(autoteamcontract.ReclassifyInput{
+		CardSecretID: secret.ID, Holder: "job-1", Outcome: "registration_success",
+		GPTPassword: "gpw",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.MissingPickupAddress {
+		t.Fatal("expected missing pickup warning")
+	}
+	var updated cardsecretdomain.Secret
+	if err := db.First(&updated, secret.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updated.ProductID != gptPID || updated.Status != cardsecretdomain.StatusAvailable {
+		t.Fatalf("unexpected move: pid=%d status=%s", updated.ProductID, updated.Status)
+	}
+	if updated.Secret != "user@contoso.com----gpw----mpw----" {
+		t.Fatalf("gpt secret: %s", updated.Secret)
+	}
+}
+
+func TestAutoteamRegistrationFailureReleases(t *testing.T) {
+	db := setupDB(t)
+	const mailboxPID uint = 23
+	row := cardsecretdomain.Secret{
+		ProductID: mailboxPID,
+		Secret:    "a@b.com----mpw----cid----rt",
+		Status:    cardsecretdomain.StatusAvailable,
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.AutoTeamConfig{Enabled: true, InternalAPISecret: "x", MailboxProductID: mailboxPID, DisableMicrosoftRefreshCalls: true}
+	svc := autoteamapp.New(autoteamapp.Options{
+		Config: cfg, Catalog: autoteamapp.NewProductCatalog(cfg),
+		Inventory: autoteamgormstore.NewInventoryStore(db),
+	})
+	if _, err := svc.ReserveRegistration(autoteamcontract.ReserveRegistrationInput{CardSecretID: row.ID, Holder: "job"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Reclassify(autoteamcontract.ReclassifyInput{
+		CardSecretID: row.ID, Holder: "job", Outcome: "registration_failure",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var updated cardsecretdomain.Secret
+	_ = db.First(&updated, row.ID)
+	if updated.Status != cardsecretdomain.StatusAvailable {
+		t.Fatalf("want available, got %s", updated.Status)
+	}
+}
+
+func TestSoldSecretCannotReclassify(t *testing.T) {
+	db := setupDB(t)
+	cfg := config.AutoTeamConfig{Enabled: true, InternalAPISecret: "x", MailboxProductID: 23, DisableMicrosoftRefreshCalls: true}
+	row := cardsecretdomain.Secret{ProductID: 23, Secret: "a@b.com----1----2----3", Status: cardsecretdomain.StatusUsed}
+	_ = db.Create(&row)
+	svc := autoteamapp.New(autoteamapp.Options{
+		Config: cfg, Catalog: autoteamapp.NewProductCatalog(cfg),
+		Inventory: autoteamgormstore.NewInventoryStore(db),
+	})
+	_, err := svc.Reclassify(autoteamcontract.ReclassifyInput{CardSecretID: row.ID, Outcome: "registration_success", GPTPassword: "g"})
+	if err == nil {
+		t.Fatal("expected error for sold secret")
+	}
+}

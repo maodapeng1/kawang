@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -18,6 +19,7 @@ import (
 	"github.com/dujiao-next/internal/config"
 	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/logger"
+	cardsecretcontract "github.com/dujiao-next/internal/modules/cardsecret/contract"
 	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 )
@@ -32,6 +34,12 @@ type Service struct {
 	defaultEmailConfig    config.EmailConfig
 	downstreamCallbackSvc DownstreamCallbackEnqueuer
 	userOAuthIdentityRepo externalidentitycontract.Store
+	autoCardPreparer    AutoCardDeliveryPreparer
+}
+
+// AutoCardDeliveryPreparer 在自动交付取卡后、标记已用前校验卡密（如邮箱 RT 刷新）。
+type AutoCardDeliveryPreparer interface {
+	PrepareForAutoDelivery(ctx context.Context, secret cardsecretdomain.Secret) (deliveryLine string, deliverable bool, err error)
 }
 
 type BotNotifier interface {
@@ -56,6 +64,7 @@ type Options struct {
 	SettingService        *settingsapp.Service
 	DefaultEmailConfig    config.EmailConfig
 	ExternalIdentityStore externalidentitycontract.Store
+	AutoCardPreparer      AutoCardDeliveryPreparer
 }
 
 // New 创建交付服务。
@@ -70,6 +79,7 @@ func New(
 		settingService:        opts.SettingService,
 		defaultEmailConfig:    opts.DefaultEmailConfig,
 		userOAuthIdentityRepo: opts.ExternalIdentityStore,
+		autoCardPreparer:      opts.AutoCardPreparer,
 	}
 }
 
@@ -255,6 +265,7 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			key := orderdomain.ItemKey(reserved.ProductID, reserved.SKUID)
 			reservedByKey[key] = append(reservedByKey[key], reserved)
 		}
+		ctx := context.Background()
 		var secrets []cardsecretdomain.Secret
 		for _, item := range order.Items {
 			if item.ProductID == 0 || item.Quantity <= 0 {
@@ -262,28 +273,30 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			}
 			key := orderdomain.ItemKey(item.ProductID, item.SKUID)
 			cachedReserved := reservedByKey[key]
-			selected := make([]cardsecretdomain.Secret, 0, item.Quantity)
+			candidatePool := make([]cardsecretdomain.Secret, 0, item.Quantity*2)
 			if len(cachedReserved) > 0 {
-				take := item.Quantity
-				if len(cachedReserved) < take {
-					take = len(cachedReserved)
-				}
-				selected = append(selected, cachedReserved[:take]...)
-				reservedByKey[key] = cachedReserved[take:]
+				candidatePool = append(candidatePool, cachedReserved...)
+				reservedByKey[key] = nil
 			}
-
-			if len(selected) < item.Quantity {
-				need := item.Quantity - len(selected)
-				availableRows, err := secretRepo.ListAvailableByProduct(item.ProductID, item.SKUID, need)
+			for len(candidatePool) < item.Quantity {
+				need := item.Quantity - len(candidatePool)
+				if need < 1 {
+					need = 1
+				}
+				availableRows, err := secretRepo.ListAvailableByProductForUpdate(item.ProductID, item.SKUID, need)
 				if err != nil {
 					return err
 				}
-				selected = append(selected, availableRows...)
+				if len(availableRows) == 0 {
+					break
+				}
+				candidatePool = append(candidatePool, availableRows...)
 			}
-			if len(selected) < item.Quantity {
-				return ErrCardSecretInsufficient
+			prepared, err := s.selectDeliverableSecrets(ctx, secretRepo, item.ProductID, item.SKUID, item.Quantity, candidatePool)
+			if err != nil {
+				return err
 			}
-			secrets = append(secrets, selected...)
+			secrets = append(secrets, prepared...)
 		}
 
 		ids := make([]uint, 0, len(secrets))
@@ -546,6 +559,49 @@ func buildManualDeliveryPayload(data jsonmap.JSON) string {
 	}
 
 	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+func (s *Service) selectDeliverableSecrets(
+	ctx context.Context,
+	secretRepo cardsecretcontract.Repository,
+	productID, skuID uint,
+	quantity int,
+	candidates []cardsecretdomain.Secret,
+) ([]cardsecretdomain.Secret, error) {
+	if quantity <= 0 {
+		return nil, ErrFulfillmentInvalid
+	}
+	selected := make([]cardsecretdomain.Secret, 0, quantity)
+	pool := append([]cardsecretdomain.Secret(nil), candidates...)
+	for len(selected) < quantity {
+		if len(pool) == 0 {
+			rows, err := secretRepo.ListAvailableByProductForUpdate(productID, skuID, quantity-len(selected))
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) == 0 {
+				return nil, ErrCardSecretInsufficient
+			}
+			pool = append(pool, rows...)
+		}
+		current := pool[0]
+		pool = pool[1:]
+		line := strings.TrimSpace(current.Secret)
+		deliverable := true
+		if s.autoCardPreparer != nil {
+			var err error
+			line, deliverable, err = s.autoCardPreparer.PrepareForAutoDelivery(ctx, current)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !deliverable {
+			continue
+		}
+		current.Secret = line
+		selected = append(selected, current)
+	}
+	return selected, nil
 }
 
 func toStringValue(raw interface{}) string {

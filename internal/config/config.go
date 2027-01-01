@@ -33,6 +33,18 @@ type Config struct {
 	Captcha      CaptchaConfig      `mapstructure:"captcha"`
 	Web          WebConfig          `mapstructure:"web"`
 	Reseller     ResellerConfig     `mapstructure:"reseller"`
+	AutoTeam     AutoTeamConfig     `mapstructure:"autoteam"`
+}
+
+// AutoTeamConfig 与 auto-team GPT 注册服务的对接配置。
+type AutoTeamConfig struct {
+	Enabled                         bool   `mapstructure:"enabled"`
+	InternalAPISecret               string `mapstructure:"internal_api_secret"`
+	MailboxProductID                uint   `mapstructure:"mailbox_product_id"`
+	GPTProductWithoutRefreshTokenID uint   `mapstructure:"gpt_product_without_refresh_token_id"`
+	GPTProductWithRefreshTokenID    uint   `mapstructure:"gpt_product_with_refresh_token_id"`
+	// DisableMicrosoftRefreshCalls 为 true 时不在交付/OAuth 流程中请求 Microsoft（默认 true，生产需显式打开）。
+	DisableMicrosoftRefreshCalls bool `mapstructure:"disable_microsoft_refresh_calls"`
 }
 
 // AppConfig 应用级配置
@@ -428,6 +440,12 @@ func Load() *Config {
 	viper.SetDefault("reseller.subdomain_base", "")
 	viper.SetDefault("reseller.self_apply_enabled", true)
 	viper.SetDefault("reseller.settlement_confirm_days", 7)
+	viper.SetDefault("autoteam.enabled", false)
+	viper.SetDefault("autoteam.internal_api_secret", "")
+	viper.SetDefault("autoteam.mailbox_product_id", 0)
+	viper.SetDefault("autoteam.gpt_product_without_refresh_token_id", 0)
+	viper.SetDefault("autoteam.gpt_product_with_refresh_token_id", 0)
+	viper.SetDefault("autoteam.disable_microsoft_refresh_calls", true)
 
 	// 环境变量支持
 	viper.AutomaticEnv()                                   // 自动读取环境变量

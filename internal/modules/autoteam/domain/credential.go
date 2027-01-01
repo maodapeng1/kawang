@@ -1,0 +1,171 @@
+package domain
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+const SecretDelimiter = "----"
+
+// CredentialMeta 持久化的邮箱/GPT 凭据（权威来源，交付时可不全部出现在 secret 明文里）。
+type CredentialMeta struct {
+	Email               string `json:"email,omitempty"`
+	MailboxPassword     string `json:"mailbox_password,omitempty"`
+	ClientID            string `json:"client_id,omitempty"`
+	MailboxRefreshToken string `json:"mailbox_refresh_token,omitempty"`
+	GPTPassword         string `json:"gpt_password,omitempty"`
+	PickupAddress       string `json:"pickup_address,omitempty"`
+	GPTRefreshToken     string `json:"gpt_refresh_token,omitempty"`
+}
+
+var ErrInvalidCredentialFormat = errors.New("invalid credential format")
+
+// ParseMailboxSecret 解析 Outlook 邮箱库存格式：email----mailbox_password----client_id----mailbox_refresh_token。
+func ParseMailboxSecret(secret string) (*CredentialMeta, error) {
+	parts := strings.Split(strings.TrimSpace(secret), SecretDelimiter)
+	if len(parts) != 4 {
+		return nil, ErrInvalidCredentialFormat
+	}
+	email := strings.TrimSpace(parts[0])
+	if email == "" {
+		return nil, ErrInvalidCredentialFormat
+	}
+	return &CredentialMeta{
+		Email:               email,
+		MailboxPassword:     strings.TrimSpace(parts[1]),
+		ClientID:            strings.TrimSpace(parts[2]),
+		MailboxRefreshToken: strings.TrimSpace(parts[3]),
+	}, nil
+}
+
+// FormatMailboxSecret 还原邮箱商品交付/库存格式。
+func FormatMailboxSecret(meta CredentialMeta) string {
+	return strings.Join([]string{
+		meta.Email,
+		meta.MailboxPassword,
+		meta.ClientID,
+		meta.MailboxRefreshToken,
+	}, SecretDelimiter)
+}
+
+// ParseGPTDeliverySecret 解析 GPT 普号交付格式：email----gpt_password----mailbox_password----pickup_address。
+func ParseGPTDeliverySecret(secret string) (*CredentialMeta, error) {
+	parts := strings.Split(strings.TrimSpace(secret), SecretDelimiter)
+	if len(parts) != 4 {
+		return nil, ErrInvalidCredentialFormat
+	}
+	email := strings.TrimSpace(parts[0])
+	if email == "" {
+		return nil, ErrInvalidCredentialFormat
+	}
+	return &CredentialMeta{
+		Email:           email,
+		GPTPassword:     strings.TrimSpace(parts[1]),
+		MailboxPassword: strings.TrimSpace(parts[2]),
+		PickupAddress:   strings.TrimSpace(parts[3]),
+	}, nil
+}
+
+// FormatGPTDeliverySecret 生成 GPT 商品交付 secret；pickup_address 为空时仍输出四段，末段为空。
+func FormatGPTDeliverySecret(meta CredentialMeta) string {
+	return strings.Join([]string{
+		meta.Email,
+		meta.GPTPassword,
+		meta.MailboxPassword,
+		meta.PickupAddress,
+	}, SecretDelimiter)
+}
+
+// MergeMeta 以 base 为准合并 overlay 中非空字段。
+func MergeMeta(base, overlay CredentialMeta) CredentialMeta {
+	out := base
+	if overlay.Email != "" {
+		out.Email = overlay.Email
+	}
+	if overlay.MailboxPassword != "" {
+		out.MailboxPassword = overlay.MailboxPassword
+	}
+	if overlay.ClientID != "" {
+		out.ClientID = overlay.ClientID
+	}
+	if overlay.MailboxRefreshToken != "" {
+		out.MailboxRefreshToken = overlay.MailboxRefreshToken
+	}
+	if overlay.GPTPassword != "" {
+		out.GPTPassword = overlay.GPTPassword
+	}
+	if overlay.PickupAddress != "" {
+		out.PickupAddress = overlay.PickupAddress
+	}
+	if overlay.GPTRefreshToken != "" {
+		out.GPTRefreshToken = overlay.GPTRefreshToken
+	}
+	return out
+}
+
+func DecodeCredentialMeta(raw string) (CredentialMeta, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return CredentialMeta{}, nil
+	}
+	var meta CredentialMeta
+	if err := json.Unmarshal([]byte(raw), &meta); err != nil {
+		return CredentialMeta{}, err
+	}
+	return meta, nil
+}
+
+func EncodeCredentialMeta(meta CredentialMeta) (string, error) {
+	if meta == (CredentialMeta{}) {
+		return "", nil
+	}
+	b, err := json.Marshal(meta)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+// ResolveMeta 从 DB 记录合并 meta 与 secret 明文（兼容历史仅明文入库的数据）。
+func ResolveMeta(secret string, metaJSON string, productKind string) (CredentialMeta, error) {
+	meta, err := DecodeCredentialMeta(metaJSON)
+	if err != nil {
+		return CredentialMeta{}, err
+	}
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return meta, nil
+	}
+	switch productKind {
+	case ProductKindMailbox:
+		parsed, err := ParseMailboxSecret(secret)
+		if err != nil {
+			return meta, err
+		}
+		return MergeMeta(*parsed, meta), nil
+	case ProductKindGPTNoRT, ProductKindGPTWithRT:
+		parsed, err := ParseGPTDeliverySecret(secret)
+		if err != nil {
+			return meta, err
+		}
+		return MergeMeta(*parsed, meta), nil
+	default:
+		if meta.Email != "" {
+			return meta, nil
+		}
+		if parsed, err := ParseMailboxSecret(secret); err == nil {
+			return MergeMeta(*parsed, meta), nil
+		}
+		if parsed, err := ParseGPTDeliverySecret(secret); err == nil {
+			return MergeMeta(*parsed, meta), nil
+		}
+		return meta, nil
+	}
+}
+
+const (
+	ProductKindMailbox      = "mailbox"
+	ProductKindGPTNoRT      = "gpt_no_rt"
+	ProductKindGPTWithRT    = "gpt_with_rt"
+)

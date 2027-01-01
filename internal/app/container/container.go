@@ -4,6 +4,7 @@ import (
 	"github.com/dujiao-next/internal/authz"
 	"github.com/dujiao-next/internal/config"
 	adproxyapp "github.com/dujiao-next/internal/modules/adproxy/application"
+	autoteamapp "github.com/dujiao-next/internal/modules/autoteam/application"
 	affiliateapp "github.com/dujiao-next/internal/modules/affiliate/application"
 	affiliatecontract "github.com/dujiao-next/internal/modules/affiliate/contract"
 	apicredentialapp "github.com/dujiao-next/internal/modules/apicredential/application"
@@ -190,6 +191,7 @@ type Container struct {
 	AdProxyService                *adproxyapp.Service
 	OrderRiskControlService       *orderriskapp.Service
 	ComplianceService             *complianceapp.Service
+	AutoTeamService               *autoteamapp.Service
 
 	PaymentProviderRegistry *paymentprovider.Registry
 }
