@@ -12,6 +12,18 @@ Authenticated service-to-service API for mailbox registration and GPT stock recl
 
 `/api/v1/internal/autoteam`
 
+## GPT 普号交付格式
+
+四段明文，**生成时固定用四个连字符 `----` 连接**：
+
+`email----gpt_password----mailbox_password----totp_secret`
+
+- 第四段为 **2FA / TOTP 密钥**（不是接码地址）。
+- **解析**库存或回写时兼容字段之间使用 `---` 或 `----` 作为分隔（例如历史 `邮箱密码---2fa` 写法）。
+- 输出交付内容时始终规范为 `----`。
+
+`credential_meta` 中对应字段：`totp_secret`；缺失时另设 `totp_secret_missing: true`（可追踪，但已成功注册的库存仍在 GPT 商品上，不会退回可售普通邮箱）。
+
 ## Endpoints
 
 ### `GET /mailboxes`
@@ -47,7 +59,7 @@ Fetch current credentials for an email across mailbox/GPT managed products.
 
 Query: `email` (required)
 
-Response `200`:
+Response `200` (excerpt):
 
 ```json
 {
@@ -59,9 +71,12 @@ Response `200`:
   "product_id": 23,
   "product_kind": "mailbox",
   "status": "registration_hold",
-  "registration_holder": "job-uuid",
-  "registration_hold_reason": "registration",
-  "meta": { "email": "...", "gpt_password": "", "pickup_address": "" }
+  "meta": {
+    "email": "...",
+    "gpt_password": "",
+    "totp_secret": "",
+    "totp_secret_missing": false
+  }
 }
 ```
 
@@ -113,7 +128,7 @@ Response `200`: `{ "ok": true }`
 
 ### `POST /mailboxes/reclassify`
 
-Move the **same unsold** card row to a GPT product and rewrite delivery `secret`.
+Move the **same unsold** card row to a GPT product and/or update GPT delivery `secret`.
 
 Body:
 
@@ -124,7 +139,7 @@ Body:
   "outcome": "registration_success",
   "gpt_password": "required-on-success",
   "gpt_refresh_token": "",
-  "pickup_address": ""
+  "totp_secret": ""
 }
 ```
 
@@ -132,23 +147,26 @@ Body:
 
 | Value | Behavior |
 |-------|----------|
-| `registration_success` | Move to GPT without-RT product (or with-RT if `gpt_refresh_token` set) |
+| `registration_success` | Move to GPT product; write four-segment GPT delivery line |
 | `registration_failure` | Release registration hold; stays ordinary mailbox |
 | `gpt_rt_obtained` | Move from GPT without-RT to with-RT when `gpt_refresh_token` is set |
+| `totp_obtained` | On an existing GPT product row, set `totp_secret` and rewrite delivery line |
 | `reclassify_retry` | Retry a failed reclassify after `reclassify_pending` |
 
-GPT delivery secret format: `email----gpt_password----mailbox_password----pickup_address`
+Request field **`totp_secret`**: TOTP / 2FA secret for the fourth segment.  
+Deprecated alias (still accepted on input only): `pickup_address` → mapped to `totp_secret`.
 
 Response `200`:
 
 ```json
 {
   "ok": true,
-  "report": { "missing_pickup_address": true }
+  "report": { "missing_totp_secret": true }
 }
 ```
 
-Sold stock (`status=used`) always returns `409`.
+- Do **not** invent a fourth segment when `totp_secret` is omitted; `missing_totp_secret: true` and `totp_secret_missing` in meta.
+- Sold stock (`status=used`) always returns `409`.
 
 If reclassify fails after successful registration, the secret stays `registration_hold` with reason `reclassify_pending` and is **not** sellable as an ordinary mailbox.
 
@@ -169,7 +187,3 @@ Environment overrides use underscore form, e.g. `AUTOTEAM_MAILBOX_PRODUCT_ID`.
 ## Delivery-time mailbox refresh
 
 When `disable_microsoft_refresh_calls` is `false`, auto-delivery for managed products refreshes the mailbox RT before marking the card used. Failed refresh marks the card `exception` and selects another available card when possible.
-
-## Pickup address gap
-
-Dujiao does not generate pickup addresses. If `pickup_address` is omitted on reclassify, the GPT secret is still created with an empty fourth segment and `report.missing_pickup_address: true`.

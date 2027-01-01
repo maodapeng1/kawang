@@ -15,19 +15,35 @@ func TestParseMailboxSecret(t *testing.T) {
 	}
 }
 
-func TestFormatGPTDeliverySecretEmptyPickup(t *testing.T) {
+func TestFormatGPTDeliverySecretUsesFourDashes(t *testing.T) {
 	got := FormatGPTDeliverySecret(CredentialMeta{
 		Email: "a@b.com", GPTPassword: "gpw", MailboxPassword: "mpw",
 	})
 	if got != "a@b.com----gpw----mpw----" {
 		t.Fatalf("got %q", got)
 	}
+	got = FormatGPTDeliverySecret(CredentialMeta{
+		Email: "a@b.com", GPTPassword: "gpw", MailboxPassword: "mpw", TotpSecret: "TOTPPLACEHOLDER",
+	})
+	if got != "a@b.com----gpw----mpw----TOTPPLACEHOLDER" {
+		t.Fatalf("got %q", got)
+	}
 }
 
-func TestMergeMeta(t *testing.T) {
-	base := CredentialMeta{Email: "a@b.com", MailboxRefreshToken: "old"}
-	merged := MergeMeta(base, CredentialMeta{MailboxRefreshToken: "new", GPTPassword: "gpw"})
-	if merged.MailboxRefreshToken != "new" || merged.GPTPassword != "gpw" || merged.Email != "a@b.com" {
-		t.Fatalf("unexpected %+v", merged)
+func TestParseGPTDeliverySecretCompatTripleDash(t *testing.T) {
+	meta, err := ParseGPTDeliverySecret("a@b.com----gpw----mpw---TOTPPLACEHOLDER")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.TotpSecret != "TOTPPLACEHOLDER" || meta.MailboxPassword != "mpw" {
+		t.Fatalf("unexpected %+v", meta)
+	}
+}
+
+func TestMergeMetaClearsTotpMissingWhenSecretSet(t *testing.T) {
+	base := CredentialMeta{TotpSecretMissing: true}
+	merged := MergeMeta(base, CredentialMeta{TotpSecret: "TOTPPLACEHOLDER"})
+	if merged.TotpSecretMissing {
+		t.Fatal("expected missing flag cleared")
 	}
 }

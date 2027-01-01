@@ -2,6 +2,7 @@ package integrationtest
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/dujiao-next/internal/config"
@@ -76,8 +77,8 @@ func TestAutoteamReserveReclassifyFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.MissingPickupAddress {
-		t.Fatal("expected missing pickup warning")
+	if !report.MissingTotpSecret {
+		t.Fatal("expected missing totp warning")
 	}
 	var updated cardsecretdomain.Secret
 	if err := db.First(&updated, secret.ID).Error; err != nil {
@@ -88,6 +89,46 @@ func TestAutoteamReserveReclassifyFlow(t *testing.T) {
 	}
 	if updated.Secret != "user@contoso.com----gpw----mpw----" {
 		t.Fatalf("gpt secret: %s", updated.Secret)
+	}
+	if !strings.Contains(updated.CredentialMeta, "totp_secret_missing") {
+		t.Fatalf("meta should track missing totp: %s", updated.CredentialMeta)
+	}
+}
+
+func TestAutoteamTotpObtainedUpdatesGPTLine(t *testing.T) {
+	db := setupDB(t)
+	const gptPID uint = 101
+	secret := cardsecretdomain.Secret{
+		ProductID:      gptPID,
+		Secret:         "user@contoso.com----gpw----mpw----",
+		Status:         cardsecretdomain.StatusAvailable,
+		CredentialMeta: `{"email":"user@contoso.com","gpt_password":"gpw","mailbox_password":"mpw","totp_secret_missing":true}`,
+	}
+	if err := db.Create(&secret).Error; err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.AutoTeamConfig{
+		Enabled: true, InternalAPISecret: "sekret",
+		MailboxProductID: 23, GPTProductWithoutRefreshTokenID: gptPID,
+		DisableMicrosoftRefreshCalls: true,
+	}
+	svc := autoteamapp.New(autoteamapp.Options{
+		Config: cfg, Catalog: autoteamapp.NewProductCatalog(cfg),
+		Inventory: autoteamgormstore.NewInventoryStore(db),
+	})
+	report, err := svc.Reclassify(autoteamcontract.ReclassifyInput{
+		CardSecretID: secret.ID, Outcome: "totp_obtained", TotpSecret: "TOTPPLACEHOLDER",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.MissingTotpSecret {
+		t.Fatal("totp should be present")
+	}
+	var updated cardsecretdomain.Secret
+	_ = db.First(&updated, secret.ID)
+	if updated.Secret != "user@contoso.com----gpw----mpw----TOTPPLACEHOLDER" {
+		t.Fatalf("got %s", updated.Secret)
 	}
 }
 

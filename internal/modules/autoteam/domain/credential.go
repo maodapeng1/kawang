@@ -3,10 +3,13 @@ package domain
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 )
 
 const SecretDelimiter = "----"
+
+var gptSecretDelimiter = regexp.MustCompile(`-{3,4}`)
 
 // CredentialMeta 持久化的邮箱/GPT 凭据（权威来源，交付时可不全部出现在 secret 明文里）。
 type CredentialMeta struct {
@@ -15,8 +18,9 @@ type CredentialMeta struct {
 	ClientID            string `json:"client_id,omitempty"`
 	MailboxRefreshToken string `json:"mailbox_refresh_token,omitempty"`
 	GPTPassword         string `json:"gpt_password,omitempty"`
-	PickupAddress       string `json:"pickup_address,omitempty"`
+	TotpSecret          string `json:"totp_secret,omitempty"`
 	GPTRefreshToken     string `json:"gpt_refresh_token,omitempty"`
+	TotpSecretMissing   bool   `json:"totp_secret_missing,omitempty"`
 }
 
 var ErrInvalidCredentialFormat = errors.New("invalid credential format")
@@ -49,9 +53,14 @@ func FormatMailboxSecret(meta CredentialMeta) string {
 	}, SecretDelimiter)
 }
 
-// ParseGPTDeliverySecret 解析 GPT 普号交付格式：email----gpt_password----mailbox_password----pickup_address。
+// ParseGPTDeliverySecret 解析 GPT 普号交付格式：email----gpt_password----mailbox_password----totp_secret。
+// 生成分隔符固定为 ----；解析时兼容字段间使用 --- 或 ----。
 func ParseGPTDeliverySecret(secret string) (*CredentialMeta, error) {
-	parts := strings.Split(strings.TrimSpace(secret), SecretDelimiter)
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return nil, ErrInvalidCredentialFormat
+	}
+	parts := gptSecretDelimiter.Split(secret, 4)
 	if len(parts) != 4 {
 		return nil, ErrInvalidCredentialFormat
 	}
@@ -63,17 +72,17 @@ func ParseGPTDeliverySecret(secret string) (*CredentialMeta, error) {
 		Email:           email,
 		GPTPassword:     strings.TrimSpace(parts[1]),
 		MailboxPassword: strings.TrimSpace(parts[2]),
-		PickupAddress:   strings.TrimSpace(parts[3]),
+		TotpSecret:      strings.TrimSpace(parts[3]),
 	}, nil
 }
 
-// FormatGPTDeliverySecret 生成 GPT 商品交付 secret；pickup_address 为空时仍输出四段，末段为空。
+// FormatGPTDeliverySecret 生成 GPT 商品交付 secret（四段，固定 ---- 连接）；totp_secret 为空时第四段留空。
 func FormatGPTDeliverySecret(meta CredentialMeta) string {
 	return strings.Join([]string{
 		meta.Email,
 		meta.GPTPassword,
 		meta.MailboxPassword,
-		meta.PickupAddress,
+		meta.TotpSecret,
 	}, SecretDelimiter)
 }
 
@@ -95,11 +104,16 @@ func MergeMeta(base, overlay CredentialMeta) CredentialMeta {
 	if overlay.GPTPassword != "" {
 		out.GPTPassword = overlay.GPTPassword
 	}
-	if overlay.PickupAddress != "" {
-		out.PickupAddress = overlay.PickupAddress
+	if overlay.TotpSecret != "" {
+		out.TotpSecret = overlay.TotpSecret
 	}
 	if overlay.GPTRefreshToken != "" {
 		out.GPTRefreshToken = overlay.GPTRefreshToken
+	}
+	if overlay.TotpSecretMissing {
+		out.TotpSecretMissing = true
+	} else if overlay.TotpSecret != "" {
+		out.TotpSecretMissing = false
 	}
 	return out
 }
@@ -110,8 +124,15 @@ func DecodeCredentialMeta(raw string) (CredentialMeta, error) {
 		return CredentialMeta{}, nil
 	}
 	var meta CredentialMeta
+	var legacy struct {
+		PickupAddress string `json:"pickup_address,omitempty"`
+	}
 	if err := json.Unmarshal([]byte(raw), &meta); err != nil {
 		return CredentialMeta{}, err
+	}
+	_ = json.Unmarshal([]byte(raw), &legacy)
+	if meta.TotpSecret == "" && strings.TrimSpace(legacy.PickupAddress) != "" {
+		meta.TotpSecret = strings.TrimSpace(legacy.PickupAddress)
 	}
 	return meta, nil
 }
@@ -165,7 +186,7 @@ func ResolveMeta(secret string, metaJSON string, productKind string) (Credential
 }
 
 const (
-	ProductKindMailbox      = "mailbox"
-	ProductKindGPTNoRT      = "gpt_no_rt"
-	ProductKindGPTWithRT    = "gpt_with_rt"
+	ProductKindMailbox   = "mailbox"
+	ProductKindGPTNoRT   = "gpt_no_rt"
+	ProductKindGPTWithRT = "gpt_with_rt"
 )

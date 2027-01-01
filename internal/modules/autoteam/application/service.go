@@ -250,9 +250,77 @@ func (s *Service) Reclassify(req autoteamcontract.ReclassifyInput) (*autoteamcon
 		return s.moveToGPTProduct(row, req, false, report)
 	case "gpt_rt_obtained":
 		return s.moveToGPTProduct(row, req, true, report)
+	case "totp_obtained":
+		return s.applyTotpToGPTProduct(row, req, report)
 	default:
 		return nil, ErrInvalidInput
 	}
+}
+
+func applyGPTFieldsFromRequest(meta *autoteamdomain.CredentialMeta, req autoteamcontract.ReclassifyInput, withRT *bool) {
+	if strings.TrimSpace(req.GPTPassword) != "" {
+		meta.GPTPassword = strings.TrimSpace(req.GPTPassword)
+	}
+	if strings.TrimSpace(req.TotpSecret) != "" {
+		meta.TotpSecret = strings.TrimSpace(req.TotpSecret)
+		meta.TotpSecretMissing = false
+	}
+	if strings.TrimSpace(req.GPTRefreshToken) != "" {
+		meta.GPTRefreshToken = strings.TrimSpace(req.GPTRefreshToken)
+		if withRT != nil {
+			*withRT = true
+		}
+	}
+}
+
+func finalizeTotpTracking(meta *autoteamdomain.CredentialMeta, report *autoteamcontract.ReclassifyReport) {
+	if strings.TrimSpace(meta.TotpSecret) == "" {
+		meta.TotpSecretMissing = true
+		report.MissingTotpSecret = true
+	} else {
+		meta.TotpSecretMissing = false
+	}
+}
+
+func (s *Service) applyTotpToGPTProduct(row *cardsecretdomain.Secret, req autoteamcontract.ReclassifyInput, report *autoteamcontract.ReclassifyReport) (*autoteamcontract.ReclassifyReport, error) {
+	if strings.TrimSpace(req.TotpSecret) == "" {
+		return nil, ErrInvalidInput
+	}
+	kind := s.catalog.KindForProduct(row.ProductID)
+	if kind != autoteamdomain.ProductKindGPTNoRT && kind != autoteamdomain.ProductKindGPTWithRT {
+		return nil, ErrProductScope
+	}
+	meta, err := autoteamdomain.ResolveMeta(row.Secret, row.CredentialMeta, kind)
+	if err != nil {
+		return s.markReclassifyPending(row.ID)
+	}
+	applyGPTFieldsFromRequest(&meta, req, nil)
+	if meta.GPTPassword == "" {
+		return nil, ErrInvalidInput
+	}
+	finalizeTotpTracking(&meta, report)
+	deliverySecret := autoteamdomain.FormatGPTDeliverySecret(meta)
+	metaJSON, err := autoteamdomain.EncodeCredentialMeta(meta)
+	if err != nil {
+		return s.markReclassifyPending(row.ID)
+	}
+	now := time.Now()
+	err = s.inv.UpdateSecretFields(row.ID, map[string]interface{}{
+		"secret":                     deliverySecret,
+		"credential_meta":            metaJSON,
+		"status":                     cardsecretdomain.StatusAvailable,
+		"registration_holder":        nil,
+		"registration_hold_reason":   "",
+		"updated_at":                 now,
+	})
+	if err != nil {
+		_, markErr := s.markReclassifyPending(row.ID)
+		if markErr != nil {
+			return report, markErr
+		}
+		return report, err
+	}
+	return report, nil
 }
 
 func (s *Service) moveToGPTProduct(row *cardsecretdomain.Secret, req autoteamcontract.ReclassifyInput, withRT bool, report *autoteamcontract.ReclassifyReport) (*autoteamcontract.ReclassifyReport, error) {
@@ -266,32 +334,19 @@ func (s *Service) moveToGPTProduct(row *cardsecretdomain.Secret, req autoteamcon
 	if err != nil {
 		return s.markReclassifyPending(row.ID)
 	}
-	if strings.TrimSpace(req.GPTPassword) != "" {
-		meta.GPTPassword = strings.TrimSpace(req.GPTPassword)
-	}
-	if strings.TrimSpace(req.PickupAddress) != "" {
-		meta.PickupAddress = strings.TrimSpace(req.PickupAddress)
-	}
-	if strings.TrimSpace(req.GPTRefreshToken) != "" {
-		meta.GPTRefreshToken = strings.TrimSpace(req.GPTRefreshToken)
-		withRT = true
-	}
+	applyGPTFieldsFromRequest(&meta, req, &withRT)
 	if meta.GPTPassword == "" {
 		return nil, ErrInvalidInput
 	}
 	targetID := s.catalog.GPTWithoutRTProductID()
-	targetKind := autoteamdomain.ProductKindGPTNoRT
 	if withRT && meta.GPTRefreshToken != "" && s.catalog.GPTWithRTProductID() > 0 {
 		targetID = s.catalog.GPTWithRTProductID()
-		targetKind = autoteamdomain.ProductKindGPTWithRT
 	}
 	if targetID == 0 {
 		_, err := s.markReclassifyPending(row.ID)
 		return report, err
 	}
-	if strings.TrimSpace(meta.PickupAddress) == "" {
-		report.MissingPickupAddress = true
-	}
+	finalizeTotpTracking(&meta, report)
 	deliverySecret := autoteamdomain.FormatGPTDeliverySecret(meta)
 	metaJSON, err := autoteamdomain.EncodeCredentialMeta(meta)
 	if err != nil {
@@ -316,7 +371,6 @@ func (s *Service) moveToGPTProduct(row *cardsecretdomain.Secret, req autoteamcon
 		}
 		return report, ErrConflict
 	}
-	_ = targetKind
 	return report, nil
 }
 

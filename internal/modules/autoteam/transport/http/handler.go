@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/dujiao-next/internal/modules/autoteam/application"
 	autoteamcontract "github.com/dujiao-next/internal/modules/autoteam/contract"
@@ -135,15 +136,20 @@ func (h *Handler) Reclassify(c *gin.Context) {
 		Outcome         string `json:"outcome"`
 		GPTPassword     string `json:"gpt_password"`
 		GPTRefreshToken string `json:"gpt_refresh_token"`
-		PickupAddress   string `json:"pickup_address"`
+		TotpSecret      string `json:"totp_secret"`
+		PickupAddress   string `json:"pickup_address"` // deprecated alias for totp_secret
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		response.ErrorWithHTTPStatus(c, http.StatusBadRequest, response.CodeBadRequest, err.Error())
 		return
 	}
+	totp := strings.TrimSpace(body.TotpSecret)
+	if totp == "" {
+		totp = strings.TrimSpace(body.PickupAddress)
+	}
 	report, err := h.svc.Reclassify(autoteamcontract.ReclassifyInput{
 		CardSecretID: body.CardSecretID, Holder: body.Holder, Outcome: body.Outcome,
-		GPTPassword: body.GPTPassword, GPTRefreshToken: body.GPTRefreshToken, PickupAddress: body.PickupAddress,
+		GPTPassword: body.GPTPassword, GPTRefreshToken: body.GPTRefreshToken, TotpSecret: totp,
 	})
 	if err != nil {
 		writeAutoteamError(c, err)
