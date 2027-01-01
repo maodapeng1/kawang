@@ -269,8 +269,8 @@ func (s *Service) moveToGPTProduct(row *cardsecretdomain.Secret, req autoteamcon
 	if strings.TrimSpace(req.GPTPassword) != "" {
 		meta.GPTPassword = strings.TrimSpace(req.GPTPassword)
 	}
-	if strings.TrimSpace(req.PickupAddress) != "" {
-		meta.PickupAddress = strings.TrimSpace(req.PickupAddress)
+	if strings.TrimSpace(req.TOTPSecret) != "" {
+		meta.TOTPSecret = strings.TrimSpace(req.TOTPSecret)
 	}
 	if strings.TrimSpace(req.GPTRefreshToken) != "" {
 		meta.GPTRefreshToken = strings.TrimSpace(req.GPTRefreshToken)
@@ -289,8 +289,8 @@ func (s *Service) moveToGPTProduct(row *cardsecretdomain.Secret, req autoteamcon
 		_, err := s.markReclassifyPending(row.ID)
 		return report, err
 	}
-	if strings.TrimSpace(meta.PickupAddress) == "" {
-		report.MissingPickupAddress = true
+	if strings.TrimSpace(meta.TOTPSecret) == "" {
+		report.MissingTOTPSecret = true
 	}
 	deliverySecret := autoteamdomain.FormatGPTDeliverySecret(meta)
 	metaJSON, err := autoteamdomain.EncodeCredentialMeta(meta)

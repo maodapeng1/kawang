@@ -76,8 +76,8 @@ func TestAutoteamReserveReclassifyFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.MissingPickupAddress {
-		t.Fatal("expected missing pickup warning")
+	if !report.MissingTOTPSecret {
+		t.Fatal("expected missing totp warning")
 	}
 	var updated cardsecretdomain.Secret
 	if err := db.First(&updated, secret.ID).Error; err != nil {

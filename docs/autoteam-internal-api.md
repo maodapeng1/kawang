@@ -61,7 +61,7 @@ Response `200`:
   "status": "registration_hold",
   "registration_holder": "job-uuid",
   "registration_hold_reason": "registration",
-  "meta": { "email": "...", "gpt_password": "", "pickup_address": "" }
+  "meta": { "email": "...", "gpt_password": "", "totp_secret": "" }
 }
 ```
 
@@ -124,7 +124,7 @@ Body:
   "outcome": "registration_success",
   "gpt_password": "required-on-success",
   "gpt_refresh_token": "",
-  "pickup_address": ""
+  "totp_secret": ""
 }
 ```
 
@@ -137,14 +137,14 @@ Body:
 | `gpt_rt_obtained` | Move from GPT without-RT to with-RT when `gpt_refresh_token` is set |
 | `reclassify_retry` | Retry a failed reclassify after `reclassify_pending` |
 
-GPT delivery secret format: `email----gpt_password----mailbox_password----pickup_address`
+GPT delivery secret format: `email----gpt_password----mailbox_password----totp_secret`
 
 Response `200`:
 
 ```json
 {
   "ok": true,
-  "report": { "missing_pickup_address": true }
+  "report": { "missing_totp_secret": true }
 }
 ```
 
@@ -170,6 +170,6 @@ Environment overrides use underscore form, e.g. `AUTOTEAM_MAILBOX_PRODUCT_ID`.
 
 When `disable_microsoft_refresh_calls` is `false`, auto-delivery for managed products refreshes the mailbox RT before marking the card used. Failed refresh marks the card `exception` and selects another available card when possible.
 
-## Pickup address gap
+## TOTP secret gap
 
-Dujiao does not generate pickup addresses. If `pickup_address` is omitted on reclassify, the GPT secret is still created with an empty fourth segment and `report.missing_pickup_address: true`.
+If `totp_secret` is omitted on reclassify, the GPT secret is still created with an empty fourth segment and `report.missing_totp_secret: true`.

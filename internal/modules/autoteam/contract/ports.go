@@ -43,7 +43,7 @@ type ProductCatalog interface {
 
 // ReclassifyReport 记录交付格式缺口。
 type ReclassifyReport struct {
-	MissingPickupAddress bool `json:"missing_pickup_address"`
+	MissingTOTPSecret bool `json:"missing_totp_secret"`
 }
 
 // PreparedDelivery 交付前处理结果。
@@ -117,6 +117,6 @@ type ReclassifyInput struct {
 	Outcome         string // registration_success | registration_failure | gpt_rt_obtained | reclassify_retry
 	GPTPassword     string
 	GPTRefreshToken string
-	PickupAddress   string
+	TOTPSecret      string
 	ReclassifyOnly  bool
 }

@@ -15,7 +15,7 @@ type CredentialMeta struct {
 	ClientID            string `json:"client_id,omitempty"`
 	MailboxRefreshToken string `json:"mailbox_refresh_token,omitempty"`
 	GPTPassword         string `json:"gpt_password,omitempty"`
-	PickupAddress       string `json:"pickup_address,omitempty"`
+	TOTPSecret          string `json:"totp_secret,omitempty"`
 	GPTRefreshToken     string `json:"gpt_refresh_token,omitempty"`
 }
 
@@ -49,7 +49,7 @@ func FormatMailboxSecret(meta CredentialMeta) string {
 	}, SecretDelimiter)
 }
 
-// ParseGPTDeliverySecret 解析 GPT 普号交付格式：email----gpt_password----mailbox_password----pickup_address。
+// ParseGPTDeliverySecret 解析 GPT 普号交付格式：email----gpt_password----mailbox_password----totp_secret。
 func ParseGPTDeliverySecret(secret string) (*CredentialMeta, error) {
 	parts := strings.Split(strings.TrimSpace(secret), SecretDelimiter)
 	if len(parts) != 4 {
@@ -63,17 +63,17 @@ func ParseGPTDeliverySecret(secret string) (*CredentialMeta, error) {
 		Email:           email,
 		GPTPassword:     strings.TrimSpace(parts[1]),
 		MailboxPassword: strings.TrimSpace(parts[2]),
-		PickupAddress:   strings.TrimSpace(parts[3]),
+		TOTPSecret:      strings.TrimSpace(parts[3]),
 	}, nil
 }
 
-// FormatGPTDeliverySecret 生成 GPT 商品交付 secret；pickup_address 为空时仍输出四段，末段为空。
+// FormatGPTDeliverySecret 生成 GPT 商品交付 secret；totp_secret 为空时仍输出四段，末段为空。
 func FormatGPTDeliverySecret(meta CredentialMeta) string {
 	return strings.Join([]string{
 		meta.Email,
 		meta.GPTPassword,
 		meta.MailboxPassword,
-		meta.PickupAddress,
+		meta.TOTPSecret,
 	}, SecretDelimiter)
 }
 
@@ -95,8 +95,8 @@ func MergeMeta(base, overlay CredentialMeta) CredentialMeta {
 	if overlay.GPTPassword != "" {
 		out.GPTPassword = overlay.GPTPassword
 	}
-	if overlay.PickupAddress != "" {
-		out.PickupAddress = overlay.PickupAddress
+	if overlay.TOTPSecret != "" {
+		out.TOTPSecret = overlay.TOTPSecret
 	}
 	if overlay.GPTRefreshToken != "" {
 		out.GPTRefreshToken = overlay.GPTRefreshToken

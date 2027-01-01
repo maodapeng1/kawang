@@ -135,7 +135,7 @@ func (h *Handler) Reclassify(c *gin.Context) {
 		Outcome         string `json:"outcome"`
 		GPTPassword     string `json:"gpt_password"`
 		GPTRefreshToken string `json:"gpt_refresh_token"`
-		PickupAddress   string `json:"pickup_address"`
+		TOTPSecret      string `json:"totp_secret"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		response.ErrorWithHTTPStatus(c, http.StatusBadRequest, response.CodeBadRequest, err.Error())
@@ -143,7 +143,7 @@ func (h *Handler) Reclassify(c *gin.Context) {
 	}
 	report, err := h.svc.Reclassify(autoteamcontract.ReclassifyInput{
 		CardSecretID: body.CardSecretID, Holder: body.Holder, Outcome: body.Outcome,
-		GPTPassword: body.GPTPassword, GPTRefreshToken: body.GPTRefreshToken, PickupAddress: body.PickupAddress,
+		GPTPassword: body.GPTPassword, GPTRefreshToken: body.GPTRefreshToken, TOTPSecret: body.TOTPSecret,
 	})
 	if err != nil {
 		writeAutoteamError(c, err)

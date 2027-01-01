@@ -15,12 +15,25 @@ func TestParseMailboxSecret(t *testing.T) {
 	}
 }
 
-func TestFormatGPTDeliverySecretEmptyPickup(t *testing.T) {
+func TestFormatGPTDeliverySecretEmptyTOTP(t *testing.T) {
 	got := FormatGPTDeliverySecret(CredentialMeta{
 		Email: "a@b.com", GPTPassword: "gpw", MailboxPassword: "mpw",
 	})
 	if got != "a@b.com----gpw----mpw----" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestParseGPTDeliverySecretWithTOTP(t *testing.T) {
+	meta, err := ParseGPTDeliverySecret("a@b.com----gpw----mpw----AAAA2222BBBB3333")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.TOTPSecret != "AAAA2222BBBB3333" {
+		t.Fatalf("totp: %q", meta.TOTPSecret)
+	}
+	if got := FormatGPTDeliverySecret(*meta); got != "a@b.com----gpw----mpw----AAAA2222BBBB3333" {
+		t.Fatalf("roundtrip: %s", got)
 	}
 }
 
